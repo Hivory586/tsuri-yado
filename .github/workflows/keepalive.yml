@@ -5,16 +5,19 @@ on:
     - cron: "17 21 * * *"   # 毎日 日本時間 6:17 に実行
   workflow_dispatch:         # 手動でも実行できる
 
+permissions:
+  contents: read
+  issues: write
+
 jobs:
   run:
     runs-on: ubuntu-latest
     steps:
-      - name: Supabaseに問い合わせ、新しい投稿を確認する
+      - name: Supabaseに問い合わせ、新しい投稿があればIssueで知らせる
         env:
           SB: https://akveivrzjetrnlnjmidl.supabase.co
           KEY: sb_publishable_ArdIMX9uRRQg0dJ60vGu7A_yFexptU6
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           SINCE=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
 
@@ -23,23 +26,24 @@ jobs:
 
           # 2) 過去24時間の新しい口コミと宿を取得
           REV=$(curl -sS --fail-with-body -G "$SB/rest/v1/reviews" -H "apikey: $KEY" \
-            --data-urlencode "select=rec,body,lodgings(name,port)" \
-            --data-urlencode "created_at=gte.$SINCE" \
-            --data-urlencode "order=created_at.desc")
+            --data-urlencode "select=lodgings(name,port)" \
+            --data-urlencode "created_at=gte.$SINCE")
           LOD=$(curl -sS --fail-with-body -G "$SB/rest/v1/lodgings" -H "apikey: $KEY" \
-            --data-urlencode "select=name,port,type" \
+            --data-urlencode "select=name,port" \
             --data-urlencode "created_at=gte.$SINCE")
 
+          # 3) 宿の名前と件数だけをまとめる(口コミ本文は公開Issueに載せない)
           MSG=""
           if [ "$(echo "$LOD" | jq length)" -gt 0 ]; then
             MSG="$MSG【新しい宿】"$'\n'"$(echo "$LOD" | jq -r '.[] | "・\(.port) \(.name)"')"$'\n\n'
           fi
           if [ "$(echo "$REV" | jq length)" -gt 0 ]; then
-            MSG="$MSG【新しい口コミ】"$'\n'"$(echo "$REV" | jq -r '.[] | "・\(.lodgings.port) \(.lodgings.name) (\(.rec)): \(.body)"')"
+            MSG="$MSG【新しい口コミ】"$'\n'"$(echo "$REV" | jq -r 'group_by(.lodgings.name) | .[] | "・\(.[0].lodgings.port) \(.[0].lodgings.name): \(length)件"')"$'\n\n'
           fi
 
-          # 3) 新しい投稿があれば、メールで通知(ntfy.sh経由)
-          if [ -n "$MSG" ] && [ -n "$NTFY_TOPIC" ] && [ -n "$NOTIFY_EMAIL" ]; then
-            printf '%s' "$MSG" | curl -sS --fail-with-body -H "Email: $NOTIFY_EMAIL" -H "Title: Tsuri-yado new posts" \
-              --data-binary @- "https://ntfy.sh/$NTFY_TOPIC"
+          # 4) 新しい投稿があれば、Issueを作る(GitHubからメールが届く)
+          if [ -n "$MSG" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "新しい投稿があります($(date -u +%Y-%m-%d))" \
+              --body "${MSG}内容はこちらで確認してください: https://hivory586.github.io/tsuri-yado/"
           fi
