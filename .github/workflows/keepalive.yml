@@ -19,14 +19,14 @@ jobs:
           SINCE=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
 
           # 1) 動いていることを示すアクセス(Supabaseの一時停止を防ぐ)
-          curl -sf "$SB/rest/v1/lodgings?select=id&limit=1" -H "apikey: $KEY" > /dev/null
+          curl -sS --fail-with-body "$SB/rest/v1/lodgings?select=id&limit=1" -H "apikey: $KEY" > /dev/null
 
           # 2) 過去24時間の新しい口コミと宿を取得
-          REV=$(curl -sf -G "$SB/rest/v1/reviews" -H "apikey: $KEY" \
+          REV=$(curl -sS --fail-with-body -G "$SB/rest/v1/reviews" -H "apikey: $KEY" \
             --data-urlencode "select=rec,body,lodgings(name,port)" \
             --data-urlencode "created_at=gte.$SINCE" \
             --data-urlencode "order=created_at.desc")
-          LOD=$(curl -sf -G "$SB/rest/v1/lodgings" -H "apikey: $KEY" \
+          LOD=$(curl -sS --fail-with-body -G "$SB/rest/v1/lodgings" -H "apikey: $KEY" \
             --data-urlencode "select=name,port,type" \
             --data-urlencode "created_at=gte.$SINCE")
 
@@ -40,6 +40,6 @@ jobs:
 
           # 3) 新しい投稿があれば、メールで通知(ntfy.sh経由)
           if [ -n "$MSG" ] && [ -n "$NTFY_TOPIC" ] && [ -n "$NOTIFY_EMAIL" ]; then
-            printf '%s' "$MSG" | curl -sf -H "Email: $NOTIFY_EMAIL" -H "Title: Tsuri-yado new posts" \
+            printf '%s' "$MSG" | curl -sS --fail-with-body -H "Email: $NOTIFY_EMAIL" -H "Title: Tsuri-yado new posts" \
               --data-binary @- "https://ntfy.sh/$NTFY_TOPIC"
           fi
