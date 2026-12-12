@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>釣り宿ノート</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="釣り人が使った宿の情報を、港ごとにみんなで集めるノート。港近くの宿と、船宿の素泊まり施設を探せます。">
+<style>
+:root{--bg:#f6f8fa;--card:#fff;--tx:#14212b;--sub:#5d6b77;--ac:#0b5c8a;--acbg:#e3f0f8;--bd:#d9e0e6;--warn:#a05a00;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#10171d;--card:#18222a;--tx:#e8eef2;--sub:#97a6b2;--ac:#6bb8e6;--acbg:#1b3445;--bd:#2c3a44;--warn:#e6a850}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.6 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:17px;margin:20px 0 8px}
+.sub{color:var(--sub);font-size:13px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin:10px 0}
+.big{display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.big b{display:block;font-size:18px}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--acbg);color:var(--ac);margin-right:4px}
+.warn{color:var(--warn)}
+button,input,select,textarea{font:inherit;color:inherit}
+button.p{background:var(--ac);color:var(--bg);border:0;border-radius:10px;padding:10px 16px;cursor:pointer}
+button.l{background:none;border:0;color:var(--ac);padding:6px 0;cursor:pointer}
+button.chip{border:1px solid var(--bd);background:var(--card);border-radius:99px;padding:4px 12px;margin:0 6px 6px 0;cursor:pointer}
+button.chip.on{background:var(--ac);color:var(--bg);border-color:var(--ac)}
+label{display:block;font-size:13px;color:var(--sub);margin-top:10px}
+input,select,textarea{width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg)}
+.rv{border-top:1px solid var(--bd);padding-top:8px;margin-top:8px;font-size:14px;white-space:pre-wrap}
+.hp{position:absolute;left:-9999px;height:0;overflow:hidden}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));max-width:616px;margin:0 auto;background:var(--tx);color:var(--bg);padding:12px;border-radius:10px;display:none;z-index:9}
+footer{margin-top:28px;font-size:12px;color:var(--sub)}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="toast"></div>
+<script>
+const SB="https://akveivrzjetrnlnjmidl.supabase.co",KEY="sb_publishable_ArdIMX9uRRQg0dJ60vGu7A_yFexptU6";
+let token="";try{token=sessionStorage.getItem("tk")||""}catch(e){}
+let L=[],R=[],loaded=false;
+const st={view:"home",type:null,port:"すべて",id:null};
+const TN={inn:"港近くの宿",boat:"船宿の素泊まり施設"};
+const ROOMS={single:"個室",house:"一軒家の部屋割り",hall:"広間・雑魚寝",other:"その他"};
+const RECN={yes:"👍 おすすめ",mid:"😐 どちらでも",no:"👎 おすすめしない"};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const yen=v=>v==null||v===""?"":Number(v).toLocaleString()+"円/人";
+const safeUrl=u=>/^https?:\/\//.test(u||"")?esc(u):"";
+function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>{t.style.display="none"},6000)}
+const H=x=>({apikey:KEY,"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),...x});
+async function api(path,opt={}){
+ const r=await fetch(SB+"/rest/v1/"+path,{...opt,headers:H(opt.headers)});
+ if(!r.ok){let m="";try{m=(await r.json()).message}catch(e){}throw new Error(m||r.status)}
+ try{return await r.json()}catch(e){return null}
+}
+async function load(){
+ try{[L,R]=await Promise.all([api("lodgings?select=*&order=created_at.asc"),api("reviews?select=*&order=created_at.desc")]);loaded=true}
+ catch(e){toast("読み込めませんでした: "+e.message)}
+ render();
+}
+const revs=id=>R.filter(r=>r.lodging_id===id);
+function sum(l){
+ const rs=revs(l.id),n=rs.length;
+ if(!n)return"口コミはまだありません"+(l.price!=null?`(登録時の料金:${yen(l.price)})`:"");
+ const y=rs.filter(r=>r.rec==="yes").length,p=rs.find(r=>r.price!=null),d=rs.find(r=>r.dist),m=rs.find(r=>r.room);
+ return`👍 おすすめ ${Math.round(y/n*100)}%(${n}件中${y}件)`+(p?` ・ ${yen(p.price)}`:"")+(d?` ・ ${esc(d.dist)}`:"")+(m?` ・ ${ROOMS[m.room]||""}`:"")+`<br>最新の口コミ:${esc(rs[0].stayed_on||"")}`;
+}
+const go=(v,o={})=>{Object.assign(st,o,{view:v});render();scrollTo(0,0)};
+function cool(){try{const t=+localStorage.getItem("lp")||0;if(Date.now()-t<20000){toast("続けて投稿するときは、少し間をあけてください");return false}}catch(e){}return true}
+function stamp(){try{localStorage.setItem("lp",Date.now())}catch(e){}}
+function render(){
+ const a=$("app"),adm=!!token;
+ let h="";
+ if(st.view==="home"){
+  h=`<h1>釣り宿ノート</h1><p class="sub">釣り人が使った宿の情報を、港ごとにみんなで集めるノートです。</p>
+  <button class="card big" onclick="go('list',{type:'inn',port:'すべて'})"><b>🏨 ${TN.inn}</b><span class="sub">ホテル・民宿・旅館など。港から近い素泊まり向けの宿</span></button>
+  <button class="card big" onclick="go('list',{type:'boat',port:'すべて'})"><b>⚓ ${TN.boat}</b><span class="sub">船宿が自分で持っている宿泊施設。情報が少ないのでここに集めたい</span></button>
+  <p class="sub">${loaded?`登録 ${L.length} 件 / 口コミ ${R.length} 件`:"読み込み中…"}</p>
+  <div class="card"><b>🔎 港名から宿を探す</b><div class="sub">港名を入れると、その港の船宿HPを調べて宿泊施設を探すようClaudeに頼む依頼文を作ります。</div><input id="sq" placeholder="例:外川港" style="margin:8px 0"><button class="p" onclick="ask()">依頼文を作る</button><div id="sm" style="margin-top:8px"></div></div>`;
+ }else if(st.view==="list"){
+  const items=L.filter(l=>l.type===st.type),ports=["すべて",...new Set(items.map(l=>l.port))];
+  const shown=items.filter(l=>st.port==="すべて"||l.port===st.port);
+  h=`<button class="l" onclick="go('home')">← 最初に戻る</button><h1>${TN[st.type]}</h1>
+  <div style="margin:10px 0">${ports.map(p=>`<button class="chip ${p===st.port?"on":""}" data-p="${esc(p)}" onclick="go('list',{port:this.dataset.p})">${esc(p)}</button>`).join("")}</div>
+  ${shown.map(l=>`<button class="card big" onclick="go('detail',{id:'${l.id}'})"><b>${esc(l.name)}</b><span class="tag">${esc(l.port)}港</span>${l.boat?`<span class="tag">船宿:${esc(l.boat)}</span>`:""}<div class="sub">${sum(l)}</div></button>`).join("")||'<p class="sub">まだ登録がありません。</p>'}
+  <button class="p" onclick="go('addinn')">＋ 宿を登録する</button>`;
+ }else if(st.view==="detail"){
+  const l=L.find(x=>x.id===st.id);if(!l){go("home");return}
+  const yr=new Date().getFullYear(),mo=new Date().getMonth();
+  h=`<button class="l" onclick="go('list',{type:'${l.type}'})">← 一覧に戻る</button>
+  <h1>${esc(l.name)}</h1><span class="tag">${TN[l.type]}</span><span class="tag">${esc(l.port)}港</span>
+  <div class="card"><div>${sum(l)}</div><div class="sub">料金・距離は最新の口コミより</div>
+  ${l.boat?`<div class="sub">船宿:${esc(l.boat)}</div>`:""}${l.note?`<div class="sub warn">⚠ ${esc(l.note)}</div>`:""}
+  <div class="sub warn">登録時の情報はWeb上の掲載内容です。予約前に電話などで確認してください。</div>
+  ${safeUrl(l.url)?`<a href="${safeUrl(l.url)}" target="_blank" rel="noopener noreferrer">公式情報を見る</a>`:""}</div>
+  <h2>口コミ</h2>
+  ${revs(l.id).map(r=>`<div class="rv"><b>${RECN[r.rec]||""}</b> <span class="sub">${esc(r.stayed_on||"")} ・ ${esc(r.people||"")}人 ・ ${r.used?"宿泊済み":"未宿泊(情報のみ)"}</span><div class="sub">${r.dist?`港まで:${esc(r.dist)}`:""}${r.room?` ・ ${ROOMS[r.room]||""}`:""}${r.price!=null?` ・ 料金:${yen(r.price)}`:""}</div><div>${esc(r.body)}</div>${adm?`<button class="l warn" onclick="delRev('${r.id}')">管理人:この投稿を削除</button>`:""}</div>`).join("")||'<p class="sub">まだ口コミがありません。泊まったことがあれば最初の1件をどうぞ。</p>'}
+  <h2>感想を投稿</h2><div class="card">
+  <p class="sub">体験した事実を書いてください。個人や宿への行き過ぎた中傷は、管理人が削除します。</p>
+  <label>泊まった時期</label><div style="display:flex;gap:8px"><select id="ry">${[...Array(11)].map((_,i)=>`<option value="${yr-i}">${yr-i}年</option>`).join("")}</select><select id="rd">${[...Array(12)].map((_,i)=>`<option value="${String(i+1).padStart(2,"0")}" ${i===mo?"selected":""}>${i+1}月</option>`).join("")}</select></div>
+  <label>人数</label><input id="rp" type="number" min="1" max="30" value="1">
+  <label>港までの距離</label><input id="rdist" maxlength="40" placeholder="例:徒歩5分・車で3分">
+  <label>料金(素泊まり・1人1泊・円)</label><input id="rpr" type="number" inputmode="numeric" min="0" placeholder="例:4000">
+  <label>部屋のタイプ</label><select id="rm"><option value="single">個室</option><option value="house">一軒家の部屋割り(民宿など)</option><option value="hall">広間・雑魚寝(休憩所方式)</option><option value="other">その他</option></select>
+  <label>この宿をおすすめしますか?</label><select id="rr"><option value="yes">👍 おすすめ</option><option value="mid">😐 どちらでも</option><option value="no">👎 おすすめしない</option></select>
+  <label>感想(風呂・駐車場・早朝出発のしやすさなど)</label><textarea id="rt" rows="4" maxlength="1000"></textarea>
+  <div class="hp"><input id="hp" tabindex="-1" autocomplete="off"></div>
+  <label><input id="ru" type="checkbox" checked style="width:auto"> 実際に泊まった</label><br>
+  <button class="p" onclick="addReview('${l.id}')">投稿する</button></div>
+  ${adm?`<p><button class="l warn" onclick="delLod('${l.id}')">管理人:この宿を削除(口コミも消えます)</button></p>`:""}`;
+ }else if(st.view==="addinn"){
+  h=`<button class="l" onclick="go('list')">← 戻る</button><h1>宿を登録</h1><div class="card">
+  <label>種類</label><select id="nt"><option value="inn" ${st.type==="inn"?"selected":""}>${TN.inn}</option><option value="boat" ${st.type==="boat"?"selected":""}>${TN.boat}</option></select>
+  <label>港</label><input id="np" maxlength="20" list="pl" placeholder="例:大原"><datalist id="pl">${[...new Set(L.map(l=>l.port))].map(p=>`<option value="${esc(p)}">`).join("")}</datalist>
+  <label>宿の名前</label><input id="nn" maxlength="60">
+  <label>船宿名(船宿の施設のみ)</label><input id="nb" maxlength="40">
+  <label>素泊まり料金(1人1泊・円)</label><input id="nc" type="number" inputmode="numeric" min="0" max="4999" placeholder="5,000円以上は登録できません">
+  <label>公式ページのURL</label><input id="nu" type="url" maxlength="300">
+  <div class="hp"><input id="hp" tabindex="-1" autocomplete="off"></div><br>
+  <button class="p" onclick="addInn()">登録する</button></div>`;
+ }else if(st.view==="admin"){
+  h=`<button class="l" onclick="go('home')">← 戻る</button><h1>管理人ログイン</h1><div class="card">
+  ${adm?`<p>ログイン中です。口コミと宿に削除ボタンが表示されます。</p><button class="p" onclick="logout()">ログアウト</button>`:
+  `<label>メールアドレス</label><input id="am" type="email" autocomplete="username"><label>パスワード</label><input id="ap" type="password" autocomplete="current-password"><br><button class="p" onclick="login()">ログイン</button>`}</div>`;
+ }
+ h+=`<footer>投稿は匿名で公開されます。個人や宿への行き過ぎた中傷、事実と異なる内容は、管理人が削除することがあります。<br><button class="l" style="font-size:12px" onclick="go('admin')">管理人</button></footer>`;
+ a.innerHTML=h;
+}
+async function addReview(id){
+ if($("hp").value)return;
+ const t=$("rt").value.trim();if(!t){toast("感想を入力してください");return}
+ if(!cool())return;
+ const p=$("rpr").value.trim();
+ try{
+  await api("reviews",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({lodging_id:id,stayed_on:$("ry").value+"-"+$("rd").value,people:+$("rp").value||1,rec:$("rr").value,dist:$("rdist").value.trim()||null,price:p===""?null:+p,room:$("rm").value,body:t,used:$("ru").checked})});
+  stamp();toast("投稿しました。ありがとうございます");await load();
+ }catch(e){toast("投稿できませんでした: "+e.message)}
+}
+async function addInn(){
+ if($("hp").value)return;
+ const n=$("nn").value.trim(),p=$("np").value.trim(),c=$("nc").value.trim(),u=$("nu").value.trim();
+ if(!n||!p){toast("港と宿の名前は必須です");return}
+ if(c!==""&&+c>=5000){toast("1人1泊5,000円以上の宿は登録対象外です");return}
+ if(u&&!/^https?:\/\//.test(u)){toast("URLは http または https で始めてください");return}
+ if(!cool())return;
+ const t=$("nt").value;
+ try{
+  await api("lodgings",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({type:t,port:p,name:n,boat:$("nb").value.trim()||null,url:u||null,price:c===""?null:+c})});
+  stamp();toast("登録しました");await load();go("list",{type:t,port:"すべて"});
+ }catch(e){toast("登録できませんでした: "+e.message)}
+}
+async function login(){
+ try{
+  const r=await fetch(SB+"/auth/v1/token?grant_type=password",{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify({email:$("am").value.trim(),password:$("ap").value})});
+  const j=await r.json();if(!r.ok)throw new Error(j.msg||j.error_description||r.status);
+  token=j.access_token;try{sessionStorage.setItem("tk",token)}catch(e){}
+  toast("ログインしました");render();
+ }catch(e){toast("ログインできませんでした: "+e.message)}
+}
+function logout(){token="";try{sessionStorage.removeItem("tk")}catch(e){}toast("ログアウトしました");render()}
+async function del(path){
+ try{
+  const r=await api(path,{method:"DELETE",headers:{Prefer:"return=representation"}});
+  if(!r||!r.length){toast("削除できませんでした。管理人ログインの有効期限が切れた可能性があります。");return false}
+  toast("削除しました");await load();return true;
+ }catch(e){toast("削除できませんでした: "+e.message);return false}
+}
+function delRev(id){if(confirm("この口コミを削除します。よろしいですか?"))del("reviews?id=eq."+id)}
+async function delLod(id){if(confirm("この宿と、その口コミをすべて削除します。よろしいですか?")&&await del("lodgings?id=eq."+id))go("list")}
+async function ask(){
+ const q=$("sq").value.trim();if(!q){toast("港名を入力してください");return}
+ const t=q+"の船宿のホームページを調べて、素泊まりなどの宿泊施設を提供している船宿と、港の近くのホテル・民宿を一覧にしてください。各候補に、料金や宿泊提供の記載があるかと、公式ページのURLを付けてください。ただし素泊まり1人1泊5,000円以上の宿は除き、部屋のタイプ(個室・一軒家の部屋割り・広間雑魚寝)がわかれば書いてください。";
+ let ok=false;try{await navigator.clipboard.writeText(t);ok=true}catch(e){}
+ $("sm").innerHTML=(ok?'<div class="sub">コピーしました。Claudeのチャットに貼り付けて送ってください。</div>':'<div class="sub">下の文章をコピーして、Claudeのチャットに送ってください。</div>')+'<textarea rows="4" readonly>'+esc(t)+'</textarea>';
+}
+render();load();
+</script>
+</body>
+</html>
